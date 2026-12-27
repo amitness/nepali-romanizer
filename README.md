@@ -2,13 +2,13 @@
 
 Convert devanagari nepali into casual romanized nepali in a style people actually use on social media.
 
-Everything runs on CPU using only the Python standard library (`Python >= 3.10`). The bundled C10 model is stored in a compact, pickle-free `.nrm` file (3.49 MB) that loads in about 0.55 seconds.
+Everything runs on CPU using only the Python standard library (`Python >= 3.10`). The bundled C10 model is stored in a compact, pickle-free `.nrm` file (3.83 MB) that loads in about 0.55 seconds.
 
 ## Motivation
 
 Currently available romanizers use hard-coded rules to map characters one-to-one, which produces stiff spellings and breaks on English loanwords written in Devanagari (like turning `अफिसबाट` into `aphisabaata` instead of `office bata`).
 
-We take a statistical approach of learning romanization patterns from data directly. Our model is trained on 19,205 paired sentences of roman <-> devanagari from [LipiMix](https://arxiv.org/abs/2611.41692), plus [~4,000 unlabeled Romanized Nepali social comments](nepali_romanizer/data/lipimix/unlabeled_comments_translated.csv) augmented with DeepSeek by converting them to Devanagari and using the reverse pairs as additional training data, combined with [NepType](https://github.com/anuphunt/nep-type) and CMUdict lexicons for English loanwords.
+We take a statistical approach of learning romanization patterns from data directly. Our model is trained on 19,205 paired sentences of roman <-> devanagari from [LipiMix](https://arxiv.org/abs/2611.41692), plus [6,000 unlabeled Romanized Nepali social comments](nepali_romanizer/data/lipimix/unlabeled_comments_translated.csv) augmented with DeepSeek by converting them to Devanagari and using the reverse pairs as additional training data, combined with [NepType](https://github.com/anuphunt/nep-type) and CMUdict lexicons for English loanwords.
 
 | Devanagari | [uroman](https://pypi.org/project/uroman/) | [nepali-roman](https://pypi.org/project/nepali-roman/) | Ours (nepali-romanizer) |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ Evaluated on the strictly held-out [LipiMix](https://arxiv.org/abs/2611.41692) s
 
 | Model | Raw CER | No-space CER | Exact word match | Throughput |
 | --- | --- | --- | --- | --- |
-| **nepali-romanizer** | **6.34%** | **5.04%** | **82.05%** (1,801 / 2,195) | ~7,050 w/s warm (~2,500 cold) |
+| **nepali-romanizer** | **6.37%** | **5.09%** | **81.69%** (1,793 / 2,195) | ~7,050 w/s warm (~2,500 cold) |
 | [uroman](https://pypi.org/project/uroman/) (`lcode="nep"`) | 22.41% | 25.23% | 37.29% (588 / 1,577) | ~4,980 w/s |
 | [nepali-roman](https://pypi.org/project/nepali-roman/) | 22.36% | 24.64% | 35.51% (560 / 1,577) | ~8,300 w/s |
 
