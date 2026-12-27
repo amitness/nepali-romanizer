@@ -8,7 +8,7 @@ Everything runs on CPU using only the Python standard library (`Python >= 3.10`)
 
 Currently available romanizers use hard-coded rules to map characters one-to-one, which produces stiff spellings and breaks on English loanwords written in Devanagari (like turning `अफिसबाट` into `aphisabaata` instead of `office bata`).
 
-We take a statistical approach instead of learning romanization patterns from data directly. Our model is trained on 19,205 paired sentences of roman <-> devanagari from [LipiMix](https://arxiv.org/abs/2611.41692), plus ~4,000 unlabeled Romanized Nepali social comments augmented with DeepSeek by converting them to Devanagari and using the reverse pairs as additional training data, combined with [NepType](https://github.com/anuphunt/nep-type) and CMUdict lexicons for English loanwords.
+We take a statistical approach of learning romanization patterns from data directly. Our model is trained on 19,205 paired sentences of roman <-> devanagari from [LipiMix](https://arxiv.org/abs/2611.41692), plus ~4,000 unlabeled Romanized Nepali social comments augmented with DeepSeek by converting them to Devanagari and using the reverse pairs as additional training data, combined with [NepType](https://github.com/anuphunt/nep-type) and CMUdict lexicons for English loanwords.
 
 | Devanagari | [uroman](https://pypi.org/project/uroman/) | [nepali-roman](https://pypi.org/project/nepali-roman/) | Ours (nepali-romanizer) |
 | --- | --- | --- | --- |
