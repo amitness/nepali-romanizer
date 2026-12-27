@@ -20,7 +20,7 @@ Evaluated on the strictly held-out [LipiMix](https://arxiv.org/abs/2611.41692) s
 
 | Model | Raw CER | No-space CER | Exact word match | Throughput |
 | --- | --- | --- | --- | --- |
-| **nepali-romanizer** | **6.37%** | **5.09%** | **81.69%** (1,793 / 2,195) | ~7,050 w/s warm (~2,500 cold) |
+| **nepali-romanizer** | **5.08%** | **5.02%** | **84.55%** (5,923 / 7,005) | ~7,050 w/s warm (~1,400 cold) |
 | [uroman](https://pypi.org/project/uroman/) (`lcode="nep"`) | 22.41% | 25.23% | 37.29% (588 / 1,577) | ~4,980 w/s |
 | [nepali-roman](https://pypi.org/project/nepali-roman/) | 22.36% | 24.64% | 35.51% (560 / 1,577) | ~8,300 w/s |
 
@@ -71,9 +71,9 @@ romanize("कलेजबाट घर फर्किएँ।", n=3, return_sc
 ```
 
 > [  
-> ('**college bata** ghar **farkiye**.', 0.29),  
-> ('**collegebata** ghar farkiye.', 0.22),  
-> ('college bata ghar **pharkiye**.', 0.17),  
+> ('college bata ghar **farkiye**.', 0.65),  
+> ('college bata ghar **pharkiye**.', 0.34),  
+> ('**collegebata** ghar farkiye.', 0.00),  
 > ]
 
 To inspect how confident the decoder is on each word, use `romanize_with_confidence`. This is useful when you want to flag uncertain or out-of-vocabulary words downstream.
@@ -84,8 +84,8 @@ from nepali_romanizer import romanize_with_confidence
 result = romanize_with_confidence("मेरो फ्रेन्डसँग आज अफिसबाट घर गयौँ।")
 
 result.text          # 'mero friend sanga aaja office bata ghar gayau.'
-result.confidence    # 0.4753
-result.min_word_conf # 0.3392
+result.confidence    # 0.586
+result.min_word_conf # 0.3334
 
 for w in result.words:
     print(f"{w.dev} -> {w.rom} (conf={w.conf}, posterior={w.posterior})")

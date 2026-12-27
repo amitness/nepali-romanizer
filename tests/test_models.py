@@ -102,7 +102,7 @@ def test_nbest_deduplicates_surface_collisions_and_backfills(
         "क": [("a b", -0.1), ("a", -0.2), ("x", -0.9)],
         "ख": [("c", -0.1), ("b c", -0.2), ("y", -0.9)],
     }
-    pipe.candidate_gen.candidates = lambda w: stub_lattices[w]  # type: ignore[method-assign]
+    pipe.candidate_gen.candidates_for_decoding = lambda w: [(r, s, False) for r, s in stub_lattices[w]]  # type: ignore[method-assign]
     top_dedup = pipe.decode_nbest("क ख", n=2, deduplicate=True)
     top_raw = pipe.decode_nbest("क ख", n=9, deduplicate=False)
     expected_abc_prob = sum(p for s, p in top_raw if s == "a b c")

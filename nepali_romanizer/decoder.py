@@ -150,10 +150,21 @@ class CandidateGenerator:
         self.max_candidates = max_candidates
 
     def candidates(self, dev_word: str) -> list[tuple[str, float]]:
+        return [(rom, sc) for rom, sc, _ in self.candidates_for_decoding(dev_word)]
+
+    def candidates_for_decoding(self, dev_word: str) -> list[tuple[str, float, bool]]:
+        """Return (rom, score, use_sum_lm) candidates for a Devanagari word.
+
+        Multi-word candidates from the loanword/code-mix resolver set use_sum_lm=False
+        so the decoder length-normalizes their LM logprob and never penalizes a valid
+        loanword hit like 'supermarket bahirako' relative to a single OOV token.
+        Appended Nepali nominal-suffix peels set use_sum_lm=True so the trigram LM
+        only splits a native Nepali word when the spaced parts genuinely fit better.
+        """
         w = normalize_devanagari(dev_word)
         cands = dict(self.wfst.decode_topk(w, k=self.wfst_k, beam_width=self.wfst_beam))
         if not cands:
-            return [(dev_word, 0.0)]
+            return [(dev_word, 0.0, False)]
 
         top_wfst_lp = max(cands.values())
         peeled_computed = False
@@ -210,7 +221,43 @@ class CandidateGenerator:
                         rw, bonus = stem_hit
                         add_candidate(f"{rw} {''.join(sufs)}", top_wfst_lp + bonus)
 
-        return sorted(cands.items(), key=lambda x: -x[1])[: self.max_candidates]
+        ranked = sorted(cands.items(), key=lambda x: -x[1])[: self.max_candidates]
+        out: list[tuple[str, float, bool]] = [(rom, sc, False) for rom, sc in ranked]
+
+        # Offer a spaced Nepali stem+suffix option alongside the joined WFST spelling
+        # unless the top candidate is already a spaced loanword/code-mix hit.
+        if out and " " not in out[0][0]:
+            p = get_peeled()
+            if p is not None:
+                stem, sufs = p
+                stem_top = self.wfst.decode_topk(stem, k=1, beam_width=self.wfst_beam)
+                if stem_top:
+                    suf_str = "".join(sufs) if len(sufs) > 1 else sufs[0]
+                    comb = f"{stem_top[0][0]} {suf_str}"
+                    if all(rom != comb for rom, _, _ in out):
+                        out.append((comb, out[0][1], True))
+
+        return out
+
+
+def _score_candidate_lm(
+    lm: LanguageModel,
+    w0: str,
+    w1: str,
+    cand: str,
+    use_sum_lm: bool,
+) -> tuple[float, tuple[str, str]]:
+    """Score a (possibly multi-word) candidate through the trigram LM."""
+    if " " not in cand:
+        return lm.logp(w0, w1, cand), (w1, cand)
+    parts = cand.split()
+    cw0, cw1 = w0, w1
+    tok_lp = 0.0
+    for pt in parts:
+        tok_lp += lm.logp(cw0, cw1, pt)
+        cw0, cw1 = cw1, pt
+    lm_term = tok_lp if use_sum_lm else (tok_lp / len(parts))
+    return lm_term, (cw0, cw1)
 
 
 class ViterbiDecoder:
@@ -226,7 +273,7 @@ class ViterbiDecoder:
         self.lm_weight = lm_weight
         self.beam_size = beam_size
 
-    def decode(self, lattices: list[list[tuple[str, float]]]) -> list[str]:
+    def decode(self, lattices: list[list[tuple[str, ...]]]) -> list[str]:
         if not lattices:
             return []
         if self.lm is None or self.lm_weight == 0.0:
@@ -235,19 +282,21 @@ class ViterbiDecoder:
         lm = self.lm
         lam = self.lm_weight
         dp: dict[tuple[str, str], float] = {("<s>", "<s>"): 0.0}
-        back: list[dict[tuple[str, str], tuple[str, str]]] = []
+        back: list[dict[tuple[str, str], tuple[tuple[str, str], str]]] = []
 
         for lat in lattices:
             ndp: dict[tuple[str, str], float] = {}
-            nback: dict[tuple[str, str], tuple[str, str]] = {}
+            nback: dict[tuple[str, str], tuple[tuple[str, str], str]] = {}
             for (w0, w1), prev_sc in dp.items():
-                for w2, ch_lp in lat:
-                    sc = prev_sc + ch_lp + lam * lm.logp(w0, w1, w2)
-                    st = (w1, w2)
+                for entry in lat:
+                    w2, ch_lp = entry[0], entry[1]
+                    use_sum_lm = bool(entry[2]) if len(entry) > 2 else False
+                    lm_lp, st = _score_candidate_lm(lm, w0, w1, w2, use_sum_lm)
+                    sc = prev_sc + ch_lp + lam * lm_lp
                     prev = ndp.get(st)
                     if prev is None or sc > prev:
                         ndp[st] = sc
-                        nback[st] = (w0, w1)
+                        nback[st] = ((w0, w1), w2)
             if len(ndp) > self.beam_size:
                 ndp = dict(sorted(ndp.items(), key=lambda x: -x[1])[: self.beam_size])
             dp = ndp
@@ -257,13 +306,14 @@ class ViterbiDecoder:
         chosen = [""] * len(lattices)
         st = best_st
         for t in range(len(lattices) - 1, -1, -1):
-            chosen[t] = st[1]
-            st = back[t][st]
+            prev_st, cand = back[t][st]
+            chosen[t] = cand
+            st = prev_st
         return chosen
 
     def decode_nbest(
         self,
-        lattices: list[list[tuple[str, float]]],
+        lattices: list[list[tuple[str, ...]]],
         n: int = 5,
         *,
         beam_size: int | None = None,
@@ -293,26 +343,36 @@ class ViterbiDecoder:
             if deduplicate:
                 next_paths: dict[tuple[str, ...], tuple[float, tuple[str, str]]] = {}
                 for prev_sc, (w0, w1), path in beam:
-                    for w2, ch_lp in lat:
+                    for entry in lat:
+                        w2, ch_lp = entry[0], entry[1]
+                        use_sum_lm = bool(entry[2]) if len(entry) > 2 else False
                         sc = prev_sc + ch_lp
                         if use_lm and lm is not None:
-                            sc += lam * lm.logp(w0, w1, w2)
+                            lm_lp, st = _score_candidate_lm(lm, w0, w1, w2, use_sum_lm)
+                            sc += lam * lm_lp
+                        else:
+                            st = (w1, w2)
                         npath = path + (w2,)
                         prev = next_paths.get(npath)
                         if prev is None:
-                            next_paths[npath] = (sc, (w1, w2))
+                            next_paths[npath] = (sc, st)
                         else:
-                            next_paths[npath] = (_logaddexp(prev[0], sc), (w1, w2))
+                            next_paths[npath] = (_logaddexp(prev[0], sc), st)
                 top = sorted(next_paths.items(), key=lambda x: -x[1][0])[:eff_beam]
                 beam = [(sc, st, npath) for npath, (sc, st) in top]
             else:
                 next_beam: list[tuple[float, tuple[str, str], tuple[str, ...]]] = []
                 for prev_sc, (w0, w1), path in beam:
-                    for w2, ch_lp in lat:
+                    for entry in lat:
+                        w2, ch_lp = entry[0], entry[1]
+                        use_sum_lm = bool(entry[2]) if len(entry) > 2 else False
                         sc = prev_sc + ch_lp
                         if use_lm and lm is not None:
-                            sc += lam * lm.logp(w0, w1, w2)
-                        next_beam.append((sc, (w1, w2), path + (w2,)))
+                            lm_lp, st = _score_candidate_lm(lm, w0, w1, w2, use_sum_lm)
+                            sc += lam * lm_lp
+                        else:
+                            st = (w1, w2)
+                        next_beam.append((sc, st, path + (w2,)))
                 next_beam.sort(key=lambda x: -x[0])
                 beam = next_beam[:eff_beam]
 
@@ -364,12 +424,12 @@ class RomanizerPipeline:
     def _decode_tokens(
         self,
         text: str,
-    ) -> tuple[list[str], list[int], list[list[tuple[str, float]]], list[str]]:
+    ) -> tuple[list[str], list[int], list[list[tuple[str, float, bool]]], list[str]]:
         tokens = tokenize(text)
         dev_positions = [idx for idx, tok in enumerate(tokens) if is_devanagari_word(tok)]
         if not dev_positions:
             return tokens, [], [], []
-        lattices = [self.candidate_gen.candidates(tokens[idx]) for idx in dev_positions]
+        lattices = [self.candidate_gen.candidates_for_decoding(tokens[idx]) for idx in dev_positions]
         chosen = self.decoder.decode(lattices)
         return tokens, dev_positions, lattices, chosen
 
@@ -405,7 +465,7 @@ class RomanizerPipeline:
         if not dev_positions:
             return [(detokenize(tokens), 1.0)]
 
-        lattices = [self.candidate_gen.candidates(tokens[idx]) for idx in dev_positions]
+        lattices = [self.candidate_gen.candidates_for_decoding(tokens[idx]) for idx in dev_positions]
         eff_beam = max(beam_size if beam_size is not None else self.decoder.beam_size, n * 4)
         nbest = self.decoder.decode_nbest(
             lattices,
@@ -475,16 +535,20 @@ class RomanizerPipeline:
             wfst_lpc = (wfst_top[0][1] / max(len(w_clean), 1)) if wfst_top else -6.0
 
             scores = [
-                ch_lp + (lam * lm.logp(w0, w1, cand) if lm is not None else 0.0)
-                for cand, ch_lp in lat
+                ch_lp + (lam * _score_candidate_lm(lm, w0, w1, cand, use_sum_lm)[0] if lm is not None else 0.0)
+                for cand, ch_lp, use_sum_lm in lat
             ]
             mx = max(scores)
             exps = [math.exp(max(s - mx, -30.0)) for s in scores]
             z = sum(exps) + 1e-12
-            chosen_idx = next((i for i, (c, _) in enumerate(lat) if c == ch), 0)
+            chosen_idx = next((i for i, (c, _, _) in enumerate(lat) if c == ch), 0)
             posterior = exps[chosen_idx] / z
 
-            lm_lp = lm.logp(w0, w1, ch) if lm is not None else -5.0
+            lm_lp, (w0, w1) = (
+                _score_candidate_lm(lm, w0, w1, ch, lat[chosen_idx][2])
+                if lm is not None
+                else (-5.0, (w1, ch))
+            )
             in_lex = (w_clean in self.code_mix) or (
                 self.loans is not None and self.loans.lookup_exact(w_clean) is not None
             )
@@ -505,7 +569,6 @@ class RomanizerPipeline:
                     lm_lp=round(lm_lp, 2),
                 )
             )
-            w0, w1 = w1, ch
 
         out = list(tokens)
         for pos, rom in zip(dev_positions, chosen):

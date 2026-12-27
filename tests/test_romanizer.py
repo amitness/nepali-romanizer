@@ -17,14 +17,14 @@ from nepali_romanizer import (
 )
 
 BASELINE_SAMPLES: list[tuple[str, str, float]] = [
-    ('नेपालको राजधानी काठमाडौं हो।', 'nepaalko raajadhaani kathmandu ho.', 0.7355),
+    ('नेपालको राजधानी काठमाडौं हो।', 'nepal ko rajdhani kathmandu ho.', 0.7387),
     ('आज मौसम राम्रो छ।', 'aaja mausam ramro chha.', 0.8205),
-    ('मेरो फ्रेन्डसँग आज अफिसबाट घर गयौँ।', 'mero friend sanga aaja office bata ghar gayau.', 0.4747),
-    ('भेराइटीको सन् २०२६ का उत्कृष्ट अन्तर्राष्ट्रिय फिल्मको सूचीमा ‘एलिफेन्ट्स इन द फग’', 'variety ko sana 2026 ka utkrista antarrashtriya filmko suchimaa ‘elephants in the fog’', 0.2544),
+    ('मेरो फ्रेन्डसँग आज अफिसबाट घर गयौँ।', 'mero friend sanga aaja office bata ghar gayau.', 0.586),
+    ('भेराइटीको सन् २०२६ का उत्कृष्ट अन्तर्राष्ट्रिय फिल्मको सूचीमा ‘एलिफेन्ट्स इन द फग’', 'variety ko sana 2026 ka utkrista antarrashtriya film ko suchi ma ‘elephants in the fog’', 0.3071),
     ('सभामुख संखुवासभा आउने कार्यक्रम किन भयो स्थगित ?', 'sabhamukh sankhuwasabha aaune karyakram kina bhayo sthagit ?', 0.5727),
     ('दुर्नाम एप्स्टिनलाई किशोरी जुटाइदिने रहस्यमयी प्रेमिका', 'durnam apstinlaai keeshori jutaidine rahasyamayi premika', 0.217),
-    ('युक्रेनी सेनाको रोबोटले युद्धग्रस्त क्षेत्रबाट यसरी गर्\u200dयो नागरिकको उद्धार', 'yukreni senaako robot le yuddhagrasta kshetrabata yesari garyo nagarikko uddhaar', 0.2648),
-    ('चितवनमा प्रधानमन्त्री शाह शनिबार दिनभर रिसोर्टमै', 'chitwanma pradhanamantri shah sanibar dinbhar resort mai', 0.3871),
+    ('युक्रेनी सेनाको रोबोटले युद्धग्रस्त क्षेत्रबाट यसरी गर्\u200dयो नागरिकको उद्धार', 'yukreni senaako robot le yuddhagrasta kshetra bata yesari garyo nagarikko uddhaar', 0.2925),
+    ('चितवनमा प्रधानमन्त्री शाह शनिबार दिनभर रिसोर्टमै', 'chitwan ma pradhanamantri shah sanibar dinbhar resort mai', 0.4432),
     ('हाइ प्रेसरले मान्छेजस्तै सरकार पनि ढल्न सक्छ– विश्वप्रकाश शर्मा', 'hi pressure le manchijastai sarkaar pani dhalna sakchha– vishvaprakaash sharma', 0.3559),
     ('तिमीलाई मेरो नयाँ सेलुलर नेटवर्क र सुपरमार्केटबाहिरको फोटो कस्तो लाग्यो?', 'timilai mero naya cellular network ra supermarket bahirako photo kasto lagyo?', 0.622),
 ]
