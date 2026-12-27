@@ -7,12 +7,13 @@ import json
 import logging
 import re
 import time
+import urllib.request
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .aligner import EMCharAligner
+from .aligner import EMCharAligner, bootstrap_word_pairs
 from .config import ModelConfig
 from .lm import KneserNeyLM
 from .loanwords import is_english_pair, load_english_unigram_prior, load_english_vocab
@@ -24,9 +25,17 @@ from .wfst import JointMultigramWFST
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = PACKAGE_DATA_DIR / "c10_config.json"
-LIPIMIX_CSV_PATH = PACKAGE_DATA_DIR / "lipimix" / "Parallel_orginal.csv"
-LIPIMIX_WORD_PAIRS_PATH = PACKAGE_DATA_DIR / "lipimix" / "lipimix_word_pairs.json"
-TRANSLATED_CSV_PATH = PACKAGE_DATA_DIR / "lipimix" / "unlabeled_comments_translated.csv"
+LIPIMIX_DIR = PACKAGE_DATA_DIR / "lipimix"
+LIPIMIX_CSV_PATH = LIPIMIX_DIR / "Parallel_orginal.csv"
+LIPIMIX_WORD_PAIRS_PATH = LIPIMIX_DIR / "lipimix_word_pairs.json"
+TRANSLATED_CSV_PATH = LIPIMIX_DIR / "unlabeled_comments_translated.csv"
+
+# Pinned upstream commit of oceangiri23/Transliteration so training stays reproducible.
+LIPIMIX_COMMIT = "2cb5a442cbefeec5ae375a715d2b93741e1ef4f9"
+LIPIMIX_PARALLEL_URL = (
+    f"https://raw.githubusercontent.com/oceangiri23/Transliteration/"
+    f"{LIPIMIX_COMMIT}/Final%20Datasets/Parallel/Parallel_orginal.csv"
+)
 
 _NEP_SUFFIX_TOKENS = frozenset({
     "ko", "ka", "ki", "le", "lai", "ma", "mai", "bata", "dekhi", "sanga",
@@ -62,14 +71,37 @@ class EvalMetrics:
         )
 
 
+def ensure_lipimix_csv(
+    csv_path: Path = LIPIMIX_CSV_PATH,
+    *,
+    url: str = LIPIMIX_PARALLEL_URL,
+) -> Path:
+    """Return the local LipiMix CSV path, downloading and caching it if missing."""
+    if csv_path.exists():
+        logger.info("Using cached LipiMix CSV: %s", csv_path)
+        return csv_path
+
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = csv_path.with_suffix(".csv.tmp")
+    logger.info("Downloading LipiMix CSV from pinned commit %s...", LIPIMIX_COMMIT[:7])
+    req = urllib.request.Request(url, headers={"User-Agent": "nepali-romanizer"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        tmp_path.write_bytes(resp.read())
+    tmp_path.replace(csv_path)
+    logger.info("Cached LipiMix CSV: %s (%.2f MB)", csv_path, csv_path.stat().st_size / 1e6)
+    return csv_path
+
+
 def load_lipimix_splits(
     csv_path: Path = LIPIMIX_CSV_PATH,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Split LipiMix into disjoint (train_rows, held_out_rows) of (roman, devanagari) pairs.
 
-    Holds out every 20th row starting from index 1 (up to 1,000 sentences) so
-    evaluation never overlaps with training.
+    Downloads and caches Parallel_orginal.csv from the pinned upstream commit if
+    missing. Holds out every 20th row starting from index 1 (up to 1,000 sentences)
+    so evaluation never overlaps with training.
     """
+    csv_path = ensure_lipimix_csv(csv_path)
     with csv_path.open(encoding="utf-8", errors="ignore") as f:
         rows = list(csv.reader(f))[1:]
 
@@ -86,11 +118,29 @@ def load_lipimix_splits(
     return train, held
 
 
-def load_lipimix_word_pairs(path: Path = LIPIMIX_WORD_PAIRS_PATH) -> Counter[tuple[str, str]]:
-    """Load pre-aligned (dev_word, rom_word) pair counts from LipiMix."""
-    pairs: Counter[tuple[str, str]] = Counter()
-    for dw, rw, cnt in json.loads(path.read_text(encoding="utf-8")):
-        pairs[(dw, rw)] = cnt
+def load_lipimix_word_pairs(
+    path: Path = LIPIMIX_WORD_PAIRS_PATH,
+    *,
+    train_rows: list[tuple[str, str]] | None = None,
+    max_rom: int = 4,
+) -> Counter[tuple[str, str]]:
+    """Load cached LipiMix (dev_word, rom_word) pair counts, bootstrapping if missing."""
+    if path.exists():
+        pairs: Counter[tuple[str, str]] = Counter()
+        for dw, rw, cnt in json.loads(path.read_text(encoding="utf-8")):
+            pairs[(dw, rw)] = cnt
+        logger.info("Using cached LipiMix word pairs: %s (%d pairs)", path, len(pairs))
+        return pairs
+
+    if train_rows is None:
+        train_rows, _ = load_lipimix_splits()
+    logger.info("Bootstrapping word pairs from %d LipiMix training sentences...", len(train_rows))
+    t0 = time.perf_counter()
+    pairs, _ = bootstrap_word_pairs(train_rows, max_rom=max_rom)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = [[dw, rw, cnt] for (dw, rw), cnt in pairs.items()]
+    path.write_text(json.dumps(serialized, ensure_ascii=False), encoding="utf-8")
+    logger.info("Cached %d bootstrapped word pairs to %s in %.1fs", len(pairs), path, time.perf_counter() - t0)
     return pairs
 
 
@@ -189,23 +239,34 @@ def train_model(
     *,
     model_path: Path | None = DEFAULT_MODEL_PATH,
     config_path: Path | None = DEFAULT_CONFIG_PATH,
+    lipimix_dir: Path = LIPIMIX_DIR,
+    translated_csv: Path | None = None,
     evaluate: bool = True,
 ) -> tuple[ModelArtifact, EvalMetrics | None]:
-    """Train the C10 model from the bundled corpora, save the .nrm artifact, and evaluate it.
+    """Train the C10 model from LipiMix (auto-downloaded and cached) plus optional translated comments.
 
-    At first, we split LipiMix and translated unlabeled-comment pairs into pure Nepali pairs (for the EM
-    aligner and 5-gram WFST) and English/code-mixed pairs (for the code-mix lexicon).
-    Then, we fit the Kneser-Ney word LM, save the cache-free .nrm artifact, and
-    optionally score it on the held-out LipiMix split.
+    At first, we ensure Parallel_orginal.csv and bootstrapped word pairs are cached
+    locally, then split pairs into pure Nepali (for the EM aligner and 5-gram WFST)
+    and English/code-mixed (for the code-mix lexicon). Next, we fit the Kneser-Ney
+    word LM, save the cache-free .nrm artifact, and optionally score it on held-out
+    LipiMix.
     """
     cfg = config or ModelConfig()
     t0 = time.perf_counter()
 
+    csv_path = lipimix_dir / "Parallel_orginal.csv"
+    pairs_path = lipimix_dir / "lipimix_word_pairs.json"
+    trans_path = translated_csv if translated_csv is not None else (lipimix_dir / "unlabeled_comments_translated.csv")
+
     logger.info("Loading corpora and lexicons...")
     en_vocab = load_english_vocab()
-    train_rows, held_rows = load_lipimix_splits()
-    lipi_pairs = load_lipimix_word_pairs()
-    cur_pairs, cur_lm = extract_translated_pairs()
+    train_rows, held_rows = load_lipimix_splits(csv_path)
+    lipi_pairs = load_lipimix_word_pairs(pairs_path, train_rows=train_rows, max_rom=cfg.max_rom)
+    if trans_path.exists():
+        cur_pairs, cur_lm = extract_translated_pairs(trans_path)
+    else:
+        logger.warning("Translated comments CSV not found at %s; training on LipiMix only.", trans_path)
+        cur_pairs, cur_lm = Counter(), []
     lipi_lm = [
         [w for w in (strip_roman(t) for t in rom_s.split()) if w]
         for rom_s, _ in train_rows
