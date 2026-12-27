@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nepali-romanizer"
+version = "0.1.0"
+description = "Devanagari Nepali to natural Romanized Nepali romanizer"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+nepali-romanizer = "nepali_romanizer.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.hatch.build.targets.wheel]
+packages = ["nepali_romanizer"]
+exclude = [
+    "nepali_romanizer/data/lipimix",
+]
+
+[tool.hatch.build]
+exclude = [".venv", "dist", "__pycache__", "*.pyc"]
