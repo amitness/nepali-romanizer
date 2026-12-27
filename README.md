@@ -131,7 +131,7 @@ nepali-romanizer/
 │   ├── training.py          # Training and held-out evaluation pipeline
 │   ├── cli.py               # Command-line interface
 │   └── data/
-│       ├── romanizer_c10.nrm
+│       ├── romanizer_20261227.nrm
 │       ├── c10_config.json
 │       ├── lipimix/         # Training corpora (excluded from wheel)
 │       ├── neptype/         # Runtime loanword lexicons
@@ -149,14 +149,14 @@ You can retrain the C10 model in about 10 seconds (after the initial LipiMix dow
 python3 train_romanizer.py
 ```
 
-On the first run, `train_romanizer.py` downloads `Parallel_orginal.csv` from a pinned commit (`2cb5a44`) of [oceangiri23/Transliteration](https://github.com/oceangiri23/Transliteration), bootstraps word pairs, and caches both under `nepali_romanizer/data/lipimix/`. Subsequent runs reuse the local cache, overwrite `nepali_romanizer/data/romanizer_c10.nrm` and `nepali_romanizer/data/c10_config.json`, and run the LipiMix held-out evaluation.
+On the first run, `train_romanizer.py` downloads `Parallel_orginal.csv` from a pinned commit (`2cb5a44`) of [oceangiri23/Transliteration](https://github.com/oceangiri23/Transliteration), bootstraps word pairs, and caches both under `nepali_romanizer/data/lipimix/`. Subsequent runs reuse the local cache, overwrite `nepali_romanizer/data/romanizer_20261227.nrm` and `nepali_romanizer/data/c10_config.json`, and run the LipiMix held-out evaluation.
 
 You can pass a custom JSON config or output path, or skip evaluation with `--no-eval`:
 
 ```bash
 python3 train_romanizer.py \
   --config nepali_romanizer/data/c10_config.json \
-  --output nepali_romanizer/data/romanizer_c10.nrm \
+  --output nepali_romanizer/data/romanizer_20261227.nrm \
   --no-eval
 ```
 

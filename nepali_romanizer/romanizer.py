@@ -13,7 +13,7 @@ from .loanwords import LoanwordResolver, default_loanwords
 from .serialization import ModelArtifact, load_model
 
 PACKAGE_DATA_DIR = Path(__file__).resolve().parent / "data"
-DEFAULT_MODEL_PATH = PACKAGE_DATA_DIR / "romanizer_c10.nrm"
+DEFAULT_MODEL_PATH = PACKAGE_DATA_DIR / "romanizer_20261227.nrm"
 
 
 class Romanizer:
