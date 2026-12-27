@@ -66,4 +66,5 @@ coverage.xml
 *.swo
 
 # Training corpora (auto-downloaded and cached on demand)
-nepali_romanizer/data/lipimix/
+nepali_romanizer/data/lipimix/*
+!nepali_romanizer/data/lipimix/unlabeled_comments_translated.csv
