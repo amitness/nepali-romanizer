@@ -65,5 +65,5 @@ coverage.xml
 *.swp
 *.swo
 
-# Data & model artifacts (ignored for now)
-nepali_romanizer/data/
+# Training corpora (auto-downloaded and cached on demand)
+nepali_romanizer/data/lipimix/

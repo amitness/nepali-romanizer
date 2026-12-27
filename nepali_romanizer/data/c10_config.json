@@ -1,0 +1,15 @@
+{
+  "curated_w": 1,
+  "max_rom": 4,
+  "em_iters": 4,
+  "wfst_order": 5,
+  "wfst_em_top": 16,
+  "wfst_em_min": 0.002,
+  "kn_discount": 0.75,
+  "extra_unigrams": true,
+  "lm_weight": 0.5,
+  "use_cmu": true,
+  "en_lex_b_hi": 0.5,
+  "en_lex_b_mid": 0.1,
+  "en_lex_b_low": -0.6
+}
